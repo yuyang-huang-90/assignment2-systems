@@ -3,9 +3,12 @@
 import argparse
 import statistics
 import timeit
+from functools import partial
+from pathlib import Path
 
 import torch
 import torch.cuda.nvtx as nvtx
+from torch.utils.checkpoint import checkpoint
 
 from cs336_basics.model import BasicsTransformerLM
 from cs336_basics.nn_utils import cross_entropy
@@ -28,6 +31,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--steps", type=int, default=10)
     p.add_argument("--bf16", action="store_true")
+    p.add_argument("--memory", action="store_true")
+    p.add_argument("--checkpoint", action="store_true")
     return p.parse_args()
 
 
@@ -37,6 +42,9 @@ def main() -> None:
     model = BasicsTransformerLM(
         vocab_size=VOCAB_SIZE, context_length=args.context_length, **SIZES[args.size]
     ).cuda()
+    if args.checkpoint:
+        for block in model.layers:
+            block.forward = partial(checkpoint, block.forward, use_reentrant=False)
     x = torch.randint(
         high=VOCAB_SIZE, size=(args.batch_size, args.context_length), device="cuda"
     )
@@ -65,6 +73,7 @@ def main() -> None:
 
     for _ in range(args.warmup):
         run_one_step()
+    torch.cuda.reset_peak_memory_stats()
     result = []
     for _ in range(args.steps):
         before = timeit.default_timer()
@@ -72,6 +81,15 @@ def main() -> None:
         result.append(timeit.default_timer() - before)
     print(result)
     print(f"mean: {statistics.mean(result)} std: {statistics.stdev(result)}")
+    print(f"peak memory: {torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB")
+    if args.memory:
+        path = Path("../profiles") / f"{args.size}_{args.mode}{'_bf16' if args.bf16 else ''}{'_ckpt' if args.checkpoint else ''}.pickle"
+        path.parent.mkdir(exist_ok=True)
+        torch.cuda.memory._record_memory_history(max_entries=1_000_000)
+        run_one_step()
+        torch.cuda.memory._dump_snapshot(str(path))
+        torch.cuda.memory._record_memory_history(enabled=None)
+        print(f"memory snapshot: {path}")
 
 
 if __name__ == "__main__":
