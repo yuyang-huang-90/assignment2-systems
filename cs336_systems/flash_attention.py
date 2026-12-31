@@ -64,9 +64,16 @@ class FlashAttentionPyTorch(torch.autograd.Function):
         #     dO, dQ: shaped like Q      dK: like K      dV: like V
 
         Q, K, V, O, L = ctx.saved_tensors
+        # Do the math in float32 (L already is), then return the input dtype.
+        dtype = Q.dtype
+        Q, K, V, O, dO = (t.float() for t in (Q, K, V, O, dO))
 
         scale = 1 / math.sqrt(Q.shape[-1])
         S = Q @ K.transpose(-2, -1) * scale
+        if getattr(ctx, "is_causal", False):
+            # Same mask as the forward pass, so hidden keys get weight 0.
+            visible = torch.ones(S.shape[-2:], dtype=torch.bool, device=S.device).tril()
+            S = torch.where(visible, S, -1e6)
         P = torch.exp(S - L[...,None])
 
         dV = P.transpose(-2, -1) @ dO
@@ -79,4 +86,4 @@ class FlashAttentionPyTorch(torch.autograd.Function):
         dQ = dS @ K * scale
         dK = dS.transpose(-2, -1) @ Q * scale
 
-        return dQ, dK, dV, None
+        return dQ.to(dtype), dK.to(dtype), dV.to(dtype), None
