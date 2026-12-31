@@ -5,6 +5,7 @@ import statistics
 import timeit
 
 import torch
+import torch.cuda.nvtx as nvtx
 
 from cs336_basics.model import BasicsTransformerLM
 from cs336_basics.nn_utils import cross_entropy
@@ -45,14 +46,20 @@ def main() -> None:
     optimizer = AdamW(params=model.parameters())
 
     def run_one_step() -> None:
-        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.bf16):
-            logits = model(x)
-            if args.mode in ("backward", "step"):
-                loss = cross_entropy(logits, y)
+        with nvtx.range("forward"):
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.bf16):
+                logits = model(x)
+                if args.mode in ("backward", "step"):
+                    loss = cross_entropy(logits, y)
+            torch.cuda.synchronize()
         if args.mode in ("backward", "step"):
-            loss.backward()
+            with nvtx.range("backward"):
+                loss.backward()
+                torch.cuda.synchronize()
         if args.mode == "step":
-            optimizer.step()
+            with nvtx.range("optimizer"):
+                optimizer.step()
+                torch.cuda.synchronize()
         model.zero_grad(set_to_none=True)
         torch.cuda.synchronize()
 
