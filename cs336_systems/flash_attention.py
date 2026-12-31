@@ -59,5 +59,24 @@ class FlashAttentionPyTorch(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, dO):
-        # Next part, after the forward test passes.
-        raise NotImplementedError
+        # THE IDEA: dO says how the loss wants each output to change.
+        # Walk the forward steps in reverse to find dQ, dK, dV.
+        #     dO, dQ: shaped like Q      dK: like K      dV: like V
+
+        Q, K, V, O, L = ctx.saved_tensors
+
+        scale = 1 / math.sqrt(Q.shape[-1])
+        S = Q @ K.transpose(-2, -1) * scale
+        P = torch.exp(S - L[...,None])
+
+        dV = P.transpose(-2, -1) @ dO
+
+        dP = dO @ V.transpose(-2, -1)
+
+        D = torch.sum(O * dO, dim=-1)
+        dS = P * (dP - D[...,None])
+
+        dQ = dS @ K * scale
+        dK = dS.transpose(-2, -1) @ Q * scale
+
+        return dQ, dK, dV, None
