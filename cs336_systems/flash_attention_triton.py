@@ -80,22 +80,26 @@ def flash_fwd_kernel(
         order=(0,),
     )
 
-    q = tl.load(Q_win)
+    # The last tile may reach past the data: boundary_check guards every load/store.
+    q = tl.load(Q_win, boundary_check=(0, 1), padding_option="zero")
     o = tl.zeros((Q_TILE_SIZE, D), dtype=tl.float32)
     l = tl.zeros((Q_TILE_SIZE,), dtype=tl.float32)
     m = tl.full((Q_TILE_SIZE,), -float("inf"), dtype=tl.float32)
 
     for j in range(tl.cdiv(N_KEYS, K_TILE_SIZE)):
-        k = tl.load(K_win)
-        v = tl.load(V_win)
+        k = tl.load(K_win, boundary_check=(0, 1), padding_option="zero")
+        v = tl.load(V_win, boundary_check=(0, 1), padding_option="zero")
 
         # Scores of my queries against this tile of keys.
         s = tl.dot(q, tl.trans(k), input_precision="ieee") * scale  # (Q_TILE, K_TILE)
 
+        # Padding past the last key must get no weight.
+        k_pos = j * K_TILE_SIZE + tl.arange(0, K_TILE_SIZE)
+        s = tl.where(k_pos[None, :] < N_KEYS, s, -1e6)
+
         if is_causal:
             # A query may only see keys at its own position or earlier.
             q_pos = query_tile * Q_TILE_SIZE + tl.arange(0, Q_TILE_SIZE)
-            k_pos = j * K_TILE_SIZE + tl.arange(0, K_TILE_SIZE)
             s = tl.where(q_pos[:, None] >= k_pos[None, :], s, -1e6)
 
         # Online softmax, as in the PyTorch version.
@@ -109,8 +113,8 @@ def flash_fwd_kernel(
         K_win = K_win.advance((K_TILE_SIZE, 0))
         V_win = V_win.advance((K_TILE_SIZE, 0))
 
-    tl.store(O_win, (o / l[:, None]).to(O_ptr.dtype.element_ty))
-    tl.store(L_win, m + tl.log(l))
+    tl.store(O_win, (o / l[:, None]).to(O_ptr.dtype.element_ty), boundary_check=(0, 1))
+    tl.store(L_win, m + tl.log(l), boundary_check=(0,))
 
 
 class FlashAttentionTriton(torch.autograd.Function):
