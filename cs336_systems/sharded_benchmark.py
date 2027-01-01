@@ -1,4 +1,4 @@
-"""Memory and step time of DDP training, with and without a sharded optimizer."""
+"""Memory and step time of DDP, DDP with a sharded optimizer, and FSDP."""
 
 import argparse
 import statistics
@@ -13,6 +13,7 @@ from cs336_basics.optimizer import AdamW
 from cs336_systems.benchmark import SIZES, VOCAB_SIZE
 from cs336_systems.ddp import OverlappedDDP
 from cs336_systems.ddp_benchmark import now
+from cs336_systems.fsdp import FSDP
 from cs336_systems.sharded_optimizer import ShardedOptimizer
 
 
@@ -32,8 +33,8 @@ def worker(rank, args):
     y = torch.randint(VOCAB_SIZE, shape, device=device)
 
     model = BasicsTransformerLM(vocab_size=VOCAB_SIZE, context_length=args.context_length, **SIZES[args.size])
-    model = OverlappedDDP(model.to(device))
-    optimizer = ShardedOptimizer(model.parameters(), AdamW) if args.sharded else AdamW(model.parameters())
+    model = FSDP(model.to(device)) if args.method == "fsdp" else OverlappedDDP(model.to(device))
+    optimizer = ShardedOptimizer(model.parameters(), AdamW) if args.method == "sharded" else AdamW(model.parameters())
     memory = {"weights": allocated_mb()}
 
     times = []
@@ -55,7 +56,7 @@ def worker(rank, args):
     all_memory = [None] * args.nprocs
     dist.all_gather_object(all_memory, memory)  # one dict per rank
     if rank == 0:
-        print("sharded optimizer" if args.sharded else "normal optimizer")
+        print(args.method)
         for name in memory:
             print(f"  {name:18s}", *(f"rank {r}: {m[name]:5.0f} MB  " for r, m in enumerate(all_memory)))
         print(f"  step time          {statistics.mean(times) * 1000:.0f} ms", flush=True)
@@ -64,7 +65,7 @@ def worker(rank, args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sharded", action="store_true")
+    parser.add_argument("--method", choices=["ddp", "sharded", "fsdp"], default="ddp")
     parser.add_argument("--size", choices=SIZES, default="small")
     parser.add_argument("--batch-size", type=int, default=4, help="per rank")
     parser.add_argument("--context-length", type=int, default=512)
