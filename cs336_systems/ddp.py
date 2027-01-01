@@ -45,3 +45,30 @@ class FlatDDP(NaiveDDP):
             piece = flat[start : start + n]
             g.copy_(piece.view_as(g))
             start = start + n
+
+
+class OverlappedDDP(NaiveDDP):
+    """Like NaiveDDP, but each all_reduce starts while backward is still running."""
+
+    def __init__(self, module):
+        super().__init__(module)
+        self.handles = []  # one per all_reduce that has started
+
+        # PyTorch calls start_all_reduce(p) whenever p.grad is ready.
+        for p in self.module.parameters():
+            if p.requires_grad:
+                p.register_post_accumulate_grad_hook(self.start_all_reduce)
+
+    def start_all_reduce(self, p):
+        """PyTorch calls this during backward, as soon as p.grad is ready."""
+        handle = dist.all_reduce(p.grad, async_op=True)
+        self.handles.append(handle)
+
+    def finish_gradient_synchronization(self):
+        for handle in self.handles:
+            handle.wait()
+        self.handles.clear()
+
+        for p in self.module.parameters():
+            if p.grad is not None:
+                p.grad /= dist.get_world_size()

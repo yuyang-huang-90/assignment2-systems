@@ -12,9 +12,9 @@ from cs336_basics.model import BasicsTransformerLM
 from cs336_basics.nn_utils import cross_entropy
 from cs336_basics.optimizer import AdamW
 from cs336_systems.benchmark import SIZES, VOCAB_SIZE
-from cs336_systems.ddp import FlatDDP, NaiveDDP
+from cs336_systems.ddp import FlatDDP, NaiveDDP, OverlappedDDP
 
-VERSIONS = {"naive": NaiveDDP, "flat": FlatDDP}
+VERSIONS = {"naive": NaiveDDP, "flat": FlatDDP, "overlapped": OverlappedDDP}
 
 
 def now():

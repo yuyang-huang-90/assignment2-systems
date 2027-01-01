@@ -52,9 +52,9 @@ def get_ddp(module: torch.nn.Module) -> torch.nn.Module:
     Returns:
         Instance of a DDP class.
     """
-    from cs336_systems.ddp import FlatDDP
+    from cs336_systems.ddp import OverlappedDDP
 
-    return FlatDDP(module)
+    return OverlappedDDP(module)
 
 
 def ddp_on_after_backward(ddp_model: torch.nn.Module, optimizer: torch.optim.Optimizer):
