@@ -12,7 +12,9 @@ from cs336_basics.model import BasicsTransformerLM
 from cs336_basics.nn_utils import cross_entropy
 from cs336_basics.optimizer import AdamW
 from cs336_systems.benchmark import SIZES, VOCAB_SIZE
-from cs336_systems.ddp import NaiveDDP
+from cs336_systems.ddp import FlatDDP, NaiveDDP
+
+VERSIONS = {"naive": NaiveDDP, "flat": FlatDDP}
 
 
 def now():
@@ -47,7 +49,7 @@ def worker(rank, args):
     y = torch.randint(VOCAB_SIZE, shape, device=device)
 
     model = BasicsTransformerLM(vocab_size=VOCAB_SIZE, context_length=args.context_length, **SIZES[args.size]).to(device)
-    model = NaiveDDP(model)
+    model = VERSIONS[args.version](model)
     optimizer = AdamW(model.parameters())
 
     for _ in range(args.warmup):
@@ -68,6 +70,7 @@ def worker(rank, args):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--version", choices=VERSIONS, default="naive")
     parser.add_argument("--size", choices=SIZES, default="small")
     parser.add_argument("--batch-size", type=int, default=4, help="per rank")
     parser.add_argument("--context-length", type=int, default=512)

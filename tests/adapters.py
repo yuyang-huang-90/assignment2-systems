@@ -52,9 +52,9 @@ def get_ddp(module: torch.nn.Module) -> torch.nn.Module:
     Returns:
         Instance of a DDP class.
     """
-    from cs336_systems.ddp import NaiveDDP
+    from cs336_systems.ddp import FlatDDP
 
-    return NaiveDDP(module)
+    return FlatDDP(module)
 
 
 def ddp_on_after_backward(ddp_model: torch.nn.Module, optimizer: torch.optim.Optimizer):
